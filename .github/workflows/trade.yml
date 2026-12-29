@@ -35,6 +35,8 @@ on:
 concurrency:
   group: kotak-trade
   cancel-in-progress: false
+permissions:
+  contents: write
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -53,6 +55,7 @@ jobs:
           KOTAK_TOTP_SECRET: ${{ secrets.KOTAK_TOTP_SECRET }}
           KOTAK_MPIN: ${{ secrets.KOTAK_MPIN }}
           PROXY_URL: ${{ secrets.PROXY_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: >
           python trade.py
           --mode "${{ github.event_name == 'schedule' && 'wait' || inputs.mode }}"
