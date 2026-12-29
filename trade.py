@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Kotak Neo execution runner for GitHub Actions (private repo).
+
+Modes:
+  check  - login via TrueIP proxy, print limits/positions/orders. No order.
+  trade  - MIS limit BUY, then SL-M + target LIMIT sells, OCO-managed by
+           polling order report every 2s. Hard exit 12:30 IST.
+
+Hard caps (cannot be overridden by inputs):
+  quantity <= 65, stoploss_points * quantity <= 450 (gross),
+  target_points >= 1.8 * stoploss_points, entry window 09:30-12:30 IST,
+  BUY only (no naked selling), 1 trade per run.
+
+Secrets come only from environment (GitHub Actions secrets):
+  KOTAK_ACCESS_TOKEN, KOTAK_MOBILE, KOTAK_UCC, KOTAK_TOTP_SECRET,
+  KOTAK_MPIN, PROXY_URL (http://user:pass@host:port)
+Never print secret values.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def now_ist():
+    return datetime.now(IST)
+
+
+def log(msg):
+    print(f"[{now_ist():%H:%M:%S} IST] {msg}", flush=True)
+
+
+def fail(msg):
+    log(f"ABORT: {msg}")
+    sys.exit(1)
+
+
+def make_client():
+    proxy = os.environ.get("PROXY_URL", "")
+    if proxy:
+        os.environ["HTTPS_PROXY"] = proxy
+        os.environ["HTTP_PROXY"] = proxy
+    import pyotp
+    from neo_api_client import NeoAPI
+
+    client = NeoAPI(
+        environment="prod",
+        access_token=None,
+        neo_fin_key=None,
+        consumer_key=os.environ["KOTAK_ACCESS_TOKEN"],
+    )
+    totp = pyotp.TOTP(os.environ["KOTAK_TOTP_SECRET"]).now()
+    r1 = client.totp_login(
+        mobile_number=os.environ["KOTAK_MOBILE"],
+        ucc=os.environ["KOTAK_UCC"],
+        totp=totp,
+    )
+    log(f"totp_login: {str(r1)[:200]}")
+    r2 = client.totp_validate(mpin=os.environ["KOTAK_MPIN"])
+    log(f"totp_validate: {str(r2)[:200]}")
+    return client
+
+
+def order_status(client, order_id):
+    try:
+        rep = client.order_report()
+        rows = rep.get("data", rep) if isinstance(rep, dict) else rep
+        for row in rows or []:
+            if str(row.get("nOrdNo", "")) == str(order_id):
+                return row
+    except Exception as e:
+        log(f"order_report error: {e}")
+    return None
+
+
+def place(client, segment, product, price, otype, qty, symbol, txn, trigger="0", tag=None):
+    resp = client.place_order(
+        exchange_segment=segment,
+        product=product,
+        price=str(price),
+        order_type=otype,
+        quantity=str(qty),
+        validity="DAY",
+        trading_symbol=symbol,
+        transaction_type=txn,
+        amo="NO",
+        disclosed_quantity="0",
+        trigger_price=str(trigger),
+        tag=tag,
+    )
+    log(f"place_order {txn} {symbol} {otype} qty={qty} price={price} trig={trigger} -> {str(resp)[:300]}")
+    oid = None
+    if isinstance(resp, dict):
+        data = resp.get("data", resp)
+        if isinstance(data, dict):
+            oid = data.get("nOrdNo") or data.get("orderId") or data.get("ordId")
+    return oid, resp
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=["check", "trade"], required=True)
+    ap.add_argument("--segment", default="bse_fo")
+    ap.add_argument("--symbol", default="")
+    ap.add_argument("--quantity", type=int, default=0)
+    ap.add_argument("--limit-price", type=float, default=0)
+    ap.add_argument("--sl-points", type=float, default=0)
+    ap.add_argument("--target-points", type=float, default=0)
+    args = ap.parse_args()
+
+    # verify exit IP first (must be whitelisted TrueIP)
+    try:
+        import urllib.request
+        ip = urllib.request.urlopen("https://api.ipify.org", timeout=15).read().decode().strip()
+        log(f"exit IP: {ip}")
+        if ip != "79.182.54.57":
+            fail(f"exit IP {ip} is not whitelisted 79.182.54.57")
+    except SystemExit:
+        raise
+    except Exception as e:
+        fail(f"exit IP check failed: {e}")
+
+    client = make_client()
+
+    if args.mode == "check":
+        log(f"limits: {str(client.limits())[:500]}")
+        log(f"positions: {str(client.positions())[:500]}")
+        log(f"orders: {str(client.order_report())[:500]}")
+        log("CHECK OK - no order placed")
+        return
+
+    # ---- trade mode: hard caps ----
+    t = now_ist()
+    if not (t.replace(hour=9, minute=30) <= t <= t.replace(hour=12, minute=30)):
+        fail("outside entry window 09:30-12:30 IST")
+    if args.quantity <= 0 or args.quantity > 65:
+        fail("quantity must be 1..65 (1 lot)")
+    if args.sl_points <= 0 or args.sl_points * args.quantity > 450:
+        fail("gross stoploss exceeds Rs450 cap")
+    if args.target_points < 1.8 * args.sl_points:
+        fail("target must be >= 1.8x stoploss")
+    if args.limit_price <= args.sl_points:
+        fail("limit price must exceed stoploss points")
+    if not args.symbol:
+        fail("symbol required")
+
+    tag = f"muse{int(time.time())}"
+    oid, _ = place(client, args.segment, "MIS", args.limit_price, "L",
+                   args.quantity, args.symbol, "B", tag=tag)
+    if not oid:
+        fail("entry order id not returned; check Kotak app manually")
+
+    # wait for fill, max 60s
+    entry_price = None
+    for _ in range(30):
+        time.sleep(2)
+        row = order_status(client, oid)
+        if row:
+            status = str(row.get("ordSt", "")).lower()
+            log(f"entry status: {status}")
+            if "complete" in status or "filled" in status or "traded" in status:
+                entry_price = float(row.get("avgPrc") or args.limit_price)
+                break
+            if "reject" in status or "cancel" in status:
+                fail(f"entry {status}")
+    if entry_price is None:
+        try:
+            client.cancel_order(order_id=str(oid), amo="NO")
+        except Exception as e:
+            log(f"cancel entry error: {e}")
+        fail("entry not filled in 60s; cancel sent, verify in app")
+
+    log(f"FILLED entry {entry_price}")
+    sl_trigger = round(entry_price - args.sl_points, 2)
+    sl_limit = round(sl_trigger - max(1.0, args.sl_points * 0.1), 2)
+    target_price = round(entry_price + args.target_points, 2)
+    sl_id, _ = place(client, args.segment, "MIS", sl_limit, "SL",
+                     args.quantity, args.symbol, "S", trigger=sl_trigger, tag=tag + "sl")
+    tgt_id, _ = place(client, args.segment, "MIS", target_price, "L",
+                      args.quantity, args.symbol, "S", tag=tag + "tgt")
+    if not sl_id:
+        log("WARNING: SL order id missing - square off immediately")
+        place(client, args.segment, "MIS", round(entry_price * 0.9, 2), "L",
+              args.quantity, args.symbol, "S", tag=tag + "sq")
+        fail("SL placement failed; square-off sent, verify in app")
+
+    # OCO monitor until one fills or 12:30 IST
+    while True:
+        t = now_ist()
+        if t >= t.replace(hour=12, minute=30):
+            log("12:30 hard exit: cancelling legs, squaring off")
+            for x in (sl_id, tgt_id):
+                if x:
+                    try:
+                        client.cancel_order(order_id=str(x), amo="NO")
+                    except Exception as e:
+                        log(f"cancel {x} error: {e}")
+            place(client, args.segment, "MIS", round(entry_price * 0.9, 2), "L",
+                  args.quantity, args.symbol, "S", tag=tag + "sq")
+            break
+        done = None
+        for name, x in (("SL", sl_id), ("TARGET", tgt_id)):
+            if not x:
+                continue
+            row = order_status(client, x)
+            if row:
+                status = str(row.get("ordSt", "")).lower()
+                if "complete" in status or "filled" in status or "traded" in status:
+                    done = (name, row.get("avgPrc"))
+                    break
+        if done:
+            log(f"EXIT via {done[0]} avg {done[1]}")
+            other = tgt_id if done[0] == "SL" else sl_id
+            if other:
+                try:
+                    client.cancel_order(order_id=str(other), amo="NO")
+                    log("other leg cancel sent")
+                except Exception as e:
+                    log(f"cancel other leg error: {e} - CHECK APP")
+            break
+        time.sleep(2)
+
+    log(f"final positions: {str(client.positions())[:500]}")
+    log(f"final limits: {str(client.limits())[:500]}")
+
+
+if __name__ == "__main__":
+    main()
