@@ -154,8 +154,8 @@ def main():
         log(f"WAIT mode: polling signal for {today}")
         while True:
             t = now_ist()
-            if t >= t.replace(hour=12, minute=30):
-                log("WAIT timeout 12:30, no signal, no trade")
+            if t >= t.replace(hour=15, minute=10):
+                log("WAIT timeout 15:10, no signal, no trade")
                 return
             try:
                 url = f"https://raw.githubusercontent.com/fdsj786-oss/kotak-trade/main/signal.json?ts={int(time.time())}"
@@ -177,8 +177,8 @@ def main():
 
     # ---- trade mode: hard caps ----
     t = now_ist()
-    if not (t.replace(hour=9, minute=30) <= t <= t.replace(hour=12, minute=30)):
-        fail("outside entry window 09:30-12:30 IST")
+    if not (t.replace(hour=9, minute=30) <= t <= t.replace(hour=14, minute=30)):
+        fail("outside entry window 09:30-14:30 IST")
     if args.quantity <= 0 or args.quantity > 65:
         fail("quantity must be 1..65 (1 lot)")
     if args.sl_points <= 0 or args.sl_points * args.quantity > 450:
@@ -233,8 +233,8 @@ def main():
     # OCO monitor until one fills or 12:30 IST
     while True:
         t = now_ist()
-        if t >= t.replace(hour=12, minute=30):
-            log("12:30 hard exit: cancelling legs, squaring off")
+        if t >= t.replace(hour=15, minute=10):
+            log("15:10 hard exit: cancelling legs, squaring off")
             for x in (sl_id, tgt_id):
                 if x:
                     try:
