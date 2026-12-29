@@ -53,7 +53,12 @@ def make_client():
         neo_fin_key=None,
         consumer_key=os.environ["KOTAK_ACCESS_TOKEN"],
     )
-    totp = pyotp.TOTP(os.environ["KOTAK_TOTP_SECRET"]).now()
+    secret = os.environ["KOTAK_TOTP_SECRET"].strip()
+    if "secret=" in secret:
+        secret = secret.split("secret=")[1].split("&")[0]
+    secret = secret.replace(" ", "").replace("-", "").upper()
+    log(f"TOTP secret format: len={len(secret)} base32={all(c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567=' for c in secret)}")
+    totp = pyotp.TOTP(secret).now()
     r1 = client.totp_login(
         mobile_number=os.environ["KOTAK_MOBILE"],
         ucc=os.environ["KOTAK_UCC"],
