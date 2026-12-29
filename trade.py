@@ -108,7 +108,7 @@ def place(client, segment, product, price, otype, qty, symbol, txn, trigger="0",
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["check", "trade"], required=True)
+    ap.add_argument("--mode", choices=["check", "trade", "wait"], required=True)
     ap.add_argument("--segment", default="bse_fo")
     ap.add_argument("--symbol", default="")
     ap.add_argument("--quantity", type=int, default=0)
@@ -145,6 +145,35 @@ def main():
         log(f"orders: {str(client.order_report())[:500]}")
         log("CHECK OK - no order placed")
         return
+
+    if args.mode == "wait":
+        # Pre-started runner: poll signal.json in public repo every 2s until
+        # today's signal appears or 12:30 IST. Signal written by Muse via PAT.
+        import urllib.request
+        today = now_ist().strftime("%Y-%m-%d")
+        log(f"WAIT mode: polling signal for {today}")
+        while True:
+            t = now_ist()
+            if t >= t.replace(hour=12, minute=30):
+                log("WAIT timeout 12:30, no signal, no trade")
+                return
+            try:
+                url = f"https://raw.githubusercontent.com/fdsj786-oss/kotak-trade/main/signal.json?ts={int(time.time())}"
+                # direct fetch, bypass proxy env
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                sig = json.loads(opener.open(url, timeout=10).read().decode())
+                if sig.get("date") == today and sig.get("action") == "trade":
+                    args.segment = sig["segment"]
+                    args.symbol = sig["symbol"]
+                    args.quantity = int(sig["quantity"])
+                    args.limit_price = float(sig["limit_price"])
+                    args.sl_points = float(sig["sl_points"])
+                    args.target_points = float(sig["target_points"])
+                    log(f"SIGNAL received: {sig}")
+                    break
+            except Exception as e:
+                log(f"signal poll: {e}")
+            time.sleep(2)
 
     # ---- trade mode: hard caps ----
     t = now_ist()
