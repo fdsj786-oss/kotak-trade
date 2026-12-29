@@ -125,6 +125,15 @@ def write_status(obj):
     except Exception as e:
         log(f"status write error {e}")
 
+def sq_price(client,args,entry_price):
+    try:
+        if args.token:
+            q=client.quotes(instrument_tokens=[{"instrument_token":args.token,"exchange_segment":args.segment}],quote_type="ltp")
+            ltp=float(q["data"][0]["ltp"])
+            return round(max(0.05,ltp*0.92),2)
+    except Exception: pass
+    return round(max(0.05,entry_price*0.5),2)
+
 def read_exit():
     try:
         import urllib.request
@@ -293,7 +302,7 @@ def main():
                       args.quantity, args.symbol, "S", tag=tag + "tgt")
     if not sl_id:
         log("WARNING: SL order id missing - square off immediately")
-        place(client, args.segment, "MIS", round(entry_price * 0.9, 2), "L",
+        place(client, args.segment, "MIS", sq_price(client,args,entry_price), "L",
               args.quantity, args.symbol, "S", tag=tag + "sq")
         fail("SL placement failed; square-off sent, verify in app")
 
@@ -308,7 +317,7 @@ def main():
                         client.cancel_order(order_id=str(x), amo="NO")
                     except Exception as e:
                         log(f"cancel {x} error: {e}")
-            place(client, args.segment, "MIS", round(entry_price * 0.9, 2), "L",
+            place(client, args.segment, "MIS", sq_price(client,args,entry_price), "L",
                   args.quantity, args.symbol, "S", tag=tag + "sq")
             break
         if read_exit():
@@ -317,7 +326,7 @@ def main():
                 if x:
                     try: client.cancel_order(order_id=str(x), amo="NO")
                     except Exception as e: log(f"cancel {x} {e}")
-            place(client, args.segment, "MIS", round(entry_price*0.9,2), "L", args.quantity, args.symbol, "S", tag=tag+"exit")
+            place(client, args.segment, "MIS", sq_price(client,args,entry_price), "L", args.quantity, args.symbol, "S", tag=tag+"exit")
             write_status({"state":"exit_sent","entry":entry_price,"time":str(now_ist())})
             break
         # trend reversal exit
@@ -325,13 +334,13 @@ def main():
             try:
                 q=client.quotes(instrument_tokens=[{"instrument_token":"SENSEX","exchange_segment":"bse_cm"}],quote_type="ltp")
                 spot=float(q["data"][0]["ltp"]) if isinstance(q,dict) and q.get("data") else 0
-                if spot>=args.invalidation_spot:
+                if (spot>=args.invalidation_spot if args.symbol.endswith("PE") else spot<=args.invalidation_spot):
                     log(f"REVERSAL spot {spot} >= {args.invalidation_spot}: closing")
                     for x in (sl_id,tgt_id):
                         if x:
                             try: client.cancel_order(order_id=str(x),amo="NO")
                             except Exception as e: log(f"cancel {x} {e}")
-                    place(client,args.segment,"MIS",round(entry_price*0.9,2),"L",args.quantity,args.symbol,"S",tag=tag+"rev")
+                    place(client,args.segment,"MIS",sq_price(client,args,entry_price),"L",args.quantity,args.symbol,"S",tag=tag+"rev")
                     write_status({"state":"reversal_exit","spot":spot,"entry":entry_price,"time":str(now_ist())})
                     break
             except Exception as e:
@@ -348,6 +357,8 @@ def main():
                 if new_trig and new_trig>sl_trigger:
                     resp=client.modify_order(order_id=str(sl_id),price=str(round(new_trig-2,2)),order_type="SL",quantity=str(args.quantity),validity="DAY",trigger_price=str(new_trig))
                     log(f"TRAIL ltp={ltp} SL {sl_trigger}->{new_trig} resp={str(resp)[:200]}")
+                    if isinstance(resp,dict) and str(resp.get("stat","")).lower() not in ("ok","success"):
+                        raise RuntimeError(f"trail modify rejected {resp}")
                     sl_trigger=new_trig
                     write_status({"state":"trailed","ltp":ltp,"sl_trigger":sl_trigger,"entry":entry_price,"time":str(now_ist())})
             except Exception as e:
