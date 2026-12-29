@@ -1,5 +1,7 @@
 name: kotak-trade
 on:
+  schedule:
+    - cron: "30 3 * * 1-5"
   workflow_dispatch:
     inputs:
       mode:
@@ -53,7 +55,7 @@ jobs:
           PROXY_URL: ${{ secrets.PROXY_URL }}
         run: >
           python trade.py
-          --mode "${{ inputs.mode }}"
+          --mode "${{ github.event_name == 'schedule' && 'wait' || inputs.mode }}"
           --segment "${{ inputs.segment }}"
           --symbol "${{ inputs.symbol }}"
           --quantity "${{ inputs.quantity }}"
