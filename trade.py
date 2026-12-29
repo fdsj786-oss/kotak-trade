@@ -106,6 +106,37 @@ def place(client, segment, product, price, otype, qty, symbol, txn, trigger="0",
     return oid, resp
 
 
+def write_status(obj):
+    try:
+        import urllib.request
+        tok=os.environ.get("GITHUB_TOKEN","")
+        if not tok: return
+        repo=os.environ.get("GITHUB_REPOSITORY","fdsj786-oss/kotak-trade")
+        def req(method,path,body=None):
+            r=urllib.request.Request(f"https://api.github.com/repos/{repo}{path}",method=method,
+                data=json.dumps(body).encode() if body else None,
+                headers={"Authorization":f"Bearer {tok}","Accept":"application/vnd.github+json","Content-Type":"application/json"})
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(r,timeout=10) as resp:
+                t=resp.read().decode(); return json.loads(t) if t else {}
+        cur=req("GET","/contents/status.json")
+        import base64
+        req("PUT","/contents/status.json",{"message":"status","content":base64.b64encode(json.dumps(obj).encode()).decode(),"sha":cur["sha"]})
+    except Exception as e:
+        log(f"status write error {e}")
+
+def read_exit():
+    try:
+        import urllib.request
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        tok=os.environ.get("GITHUB_TOKEN","")
+        r=urllib.request.Request("https://api.github.com/repos/fdsj786-oss/kotak-trade/contents/exit.json",
+            headers={"Authorization":f"Bearer {tok}","Accept":"application/vnd.github.raw+json"})
+        d=json.loads(opener.open(r,timeout=5).read().decode())
+        return d.get("action")=="exit" and d.get("date")==now_ist().strftime("%Y-%m-%d")
+    except Exception:
+        return False
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["check", "trade", "wait", "exit"], required=True)
@@ -187,10 +218,11 @@ def main():
                 log("WAIT timeout 15:10, no signal, no trade")
                 return
             try:
-                url = f"https://raw.githubusercontent.com/fdsj786-oss/kotak-trade/main/signal.json?ts={int(time.time())}"
-                # direct fetch, bypass proxy env
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                sig = json.loads(opener.open(url, timeout=10).read().decode())
+                tok=os.environ.get("GITHUB_TOKEN","")
+                r=urllib.request.Request("https://api.github.com/repos/fdsj786-oss/kotak-trade/contents/signal.json",
+                    headers={"Authorization":f"Bearer {tok}","Accept":"application/vnd.github.raw+json"})
+                sig = json.loads(opener.open(r, timeout=10).read().decode())
                 if sig.get("date") == today and sig.get("action") == "trade":
                     args.segment = sig["segment"]
                     args.symbol = sig["symbol"]
@@ -199,6 +231,8 @@ def main():
                     args.sl_points = float(sig["sl_points"])
                     args.target_points = float(sig["target_points"])
                     log(f"SIGNAL received: {sig}")
+                    if time.time()-float(sig.get("ts",0))>15:
+                        fail("stale signal >15s, aborted")
                     break
             except Exception as e:
                 log(f"signal poll: {e}")
@@ -245,7 +279,7 @@ def main():
             log(f"cancel entry error: {e}")
         fail("entry not filled in 60s; cancel sent, verify in app")
 
-    log(f"FILLED entry {entry_price}")
+    log(f"FILLED entry {entry_price}"); write_status({"state":"filled","entry":entry_price,"symbol":args.symbol,"qty":args.quantity,"time":str(now_ist())})
     sl_trigger = round(entry_price - args.sl_points, 2)
     sl_limit = round(sl_trigger - max(1.0, args.sl_points * 0.1), 2)
     target_price = round(entry_price + args.target_points, 2)
@@ -273,6 +307,15 @@ def main():
             place(client, args.segment, "MIS", round(entry_price * 0.9, 2), "L",
                   args.quantity, args.symbol, "S", tag=tag + "sq")
             break
+        if read_exit():
+            log("EXIT signal: cancelling legs, squaring off")
+            for x in (sl_id, tgt_id):
+                if x:
+                    try: client.cancel_order(order_id=str(x), amo="NO")
+                    except Exception as e: log(f"cancel {x} {e}")
+            place(client, args.segment, "MIS", round(entry_price*0.9,2), "L", args.quantity, args.symbol, "S", tag=tag+"exit")
+            write_status({"state":"exit_sent","entry":entry_price,"time":str(now_ist())})
+            break
         done = None
         for name, x in (("SL", sl_id), ("TARGET", tgt_id)):
             if not x:
@@ -284,7 +327,7 @@ def main():
                     done = (name, row.get("avgPrc"))
                     break
         if done:
-            log(f"EXIT via {done[0]} avg {done[1]}")
+            log(f"EXIT via {done[0]} avg {done[1]}"); write_status({"state":"exited","via":done[0],"avg":done[1],"entry":entry_price,"time":str(now_ist())})
             other = tgt_id if done[0] == "SL" else sl_id
             if other:
                 try:
