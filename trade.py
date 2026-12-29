@@ -292,6 +292,7 @@ def main():
             log(f"cancel entry error: {e}")
         fail("entry not filled in 60s; cancel sent, verify in app")
 
+    fill_time=time.time()
     log(f"FILLED entry {entry_price}"); write_status({"state":"filled","entry":entry_price,"symbol":args.symbol,"qty":args.quantity,"time":str(now_ist())})
     sl_trigger = round(entry_price - args.sl_points, 2)
     sl_limit = round(sl_trigger - max(1.0, args.sl_points * 0.1), 2)
@@ -345,6 +346,21 @@ def main():
                     break
             except Exception as e:
                 log(f"reversal check error {e}")
+        # time stop 45min flat
+        if args.token and time.time()-fill_time>2700:
+            try:
+                q=client.quotes(instrument_tokens=[{"instrument_token":args.token,"exchange_segment":args.segment}],quote_type="ltp")
+                ltp=float(q["data"][0]["ltp"])
+                if abs(ltp-entry_price)<=5:
+                    log(f"TIME STOP 45min flat ltp={ltp}")
+                    for x in (sl_id,tgt_id):
+                        if x:
+                            try: client.cancel_order(order_id=str(x),amo="NO")
+                            except Exception: pass
+                    place(client,args.segment,"MIS",sq_price(client,args,entry_price),"L",args.quantity,args.symbol,"S",tag=tag+"time")
+                    write_status({"state":"time_stop","ltp":ltp,"entry":entry_price,"time":str(now_ist())})
+                    break
+            except Exception as e: log(f"time stop error {e}")
         # profit trail: +15 -> SL to entry+2, +30 -> SL to entry+15
         if args.token and sl_id:
             try:
