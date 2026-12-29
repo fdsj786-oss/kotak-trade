@@ -112,10 +112,18 @@ def main():
     ap.add_argument("--target-points", type=float, default=0)
     args = ap.parse_args()
 
-    # verify exit IP first (must be whitelisted TrueIP)
+    # verify exit IP first (must be whitelisted TrueIP), through proxy
+    proxy = os.environ.get("PROXY_URL", "")
+    if proxy:
+        os.environ["HTTPS_PROXY"] = proxy
+        os.environ["HTTP_PROXY"] = proxy
+        os.environ["https_proxy"] = proxy
+        os.environ["http_proxy"] = proxy
     try:
         import urllib.request
-        ip = urllib.request.urlopen("https://api.ipify.org", timeout=15).read().decode().strip()
+        handlers = [urllib.request.ProxyHandler({"http": proxy, "https": proxy})] if proxy else []
+        opener = urllib.request.build_opener(*handlers)
+        ip = opener.open("https://api.ipify.org", timeout=15).read().decode().strip()
         log(f"exit IP: {ip}")
         if ip != "79.182.54.57":
             fail(f"exit IP {ip} is not whitelisted 79.182.54.57")
