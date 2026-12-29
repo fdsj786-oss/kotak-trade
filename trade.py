@@ -147,6 +147,7 @@ def main():
     ap.add_argument("--sl-points", type=float, default=0)
     ap.add_argument("--target-points", type=float, default=0)
     ap.add_argument("--token", default="")
+    ap.add_argument("--invalidation-spot", type=float, default=0)
     args = ap.parse_args()
 
     # verify exit IP first (must be whitelisted TrueIP), through proxy
@@ -232,6 +233,7 @@ def main():
                     args.sl_points = float(sig["sl_points"])
                     args.target_points = float(sig["target_points"])
                     args.token = str(sig.get("token",""))
+                    args.invalidation_spot = float(sig.get("invalidation_spot",0))
                     log(f"SIGNAL received: {sig}")
                     if time.time()-float(sig.get("ts",0))>15:
                         fail("stale signal >15s, aborted")
@@ -318,6 +320,22 @@ def main():
             place(client, args.segment, "MIS", round(entry_price*0.9,2), "L", args.quantity, args.symbol, "S", tag=tag+"exit")
             write_status({"state":"exit_sent","entry":entry_price,"time":str(now_ist())})
             break
+        # trend reversal exit
+        if args.invalidation_spot:
+            try:
+                q=client.quotes(instrument_tokens=[{"instrument_token":"SENSEX","exchange_segment":"bse_cm"}],quote_type="ltp")
+                spot=float(q["data"][0]["ltp"]) if isinstance(q,dict) and q.get("data") else 0
+                if spot>=args.invalidation_spot:
+                    log(f"REVERSAL spot {spot} >= {args.invalidation_spot}: closing")
+                    for x in (sl_id,tgt_id):
+                        if x:
+                            try: client.cancel_order(order_id=str(x),amo="NO")
+                            except Exception as e: log(f"cancel {x} {e}")
+                    place(client,args.segment,"MIS",round(entry_price*0.9,2),"L",args.quantity,args.symbol,"S",tag=tag+"rev")
+                    write_status({"state":"reversal_exit","spot":spot,"entry":entry_price,"time":str(now_ist())})
+                    break
+            except Exception as e:
+                log(f"reversal check error {e}")
         # profit trail: +15 -> SL to entry+2, +30 -> SL to entry+15
         if args.token and sl_id:
             try:
