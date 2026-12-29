@@ -324,8 +324,9 @@ def main():
                 q=client.quotes(instrument_tokens=[{"instrument_token":args.token,"exchange_segment":args.segment}],quote_type="ltp")
                 ltp=float(q["data"][0]["ltp"]) if isinstance(q,dict) and q.get("data") else 0
                 new_trig=None
-                if ltp>=entry_price+30: new_trig=round(entry_price+15,2)
-                elif ltp>=entry_price+15: new_trig=round(entry_price+2,2)
+                if ltp>=entry_price+25: new_trig=round(entry_price+15,2)
+                elif ltp>=entry_price+15: new_trig=round(entry_price+8,2)
+                elif ltp>=entry_price+8: new_trig=round(entry_price+2,2)
                 if new_trig and new_trig>sl_trigger:
                     resp=client.modify_order(order_id=str(sl_id),price=str(round(new_trig-2,2)),order_type="SL",quantity=str(args.quantity),validity="DAY",trigger_price=str(new_trig))
                     log(f"TRAIL ltp={ltp} SL {sl_trigger}->{new_trig} resp={str(resp)[:200]}")
