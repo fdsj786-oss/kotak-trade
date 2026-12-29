@@ -108,7 +108,7 @@ def place(client, segment, product, price, otype, qty, symbol, txn, trigger="0",
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["check", "trade", "wait"], required=True)
+    ap.add_argument("--mode", choices=["check", "trade", "wait", "exit"], required=True)
     ap.add_argument("--segment", default="bse_fo")
     ap.add_argument("--symbol", default="")
     ap.add_argument("--quantity", type=int, default=0)
@@ -144,6 +144,35 @@ def main():
         log(f"positions: {str(client.positions())[:500]}")
         log(f"orders: {str(client.order_report())[:500]}")
         log("CHECK OK - no order placed")
+        return
+
+
+    if args.mode == "exit":
+        log(f"positions: {str(client.positions())[:800]}")
+        rep = client.order_report()
+        log(f"orders: {str(rep)[:1500]}")
+        rows = rep.get("data", []) if isinstance(rep, dict) else []
+        for row in rows or []:
+            status = str(row.get("ordSt", "")).lower()
+            if any(k in status for k in ("open", "pending", "trigger")):
+                oid = row.get("nOrdNo")
+                log(f"cancelling open order {oid} {row.get('trdSym')} {status}")
+                try:
+                    log(str(client.cancel_order(order_id=str(oid), amo="NO"))[:200])
+                except Exception as e:
+                    log(f"cancel error {e}")
+        time.sleep(2)
+        oid, _ = place(client, args.segment, "MIS", args.limit_price, "L",
+                       args.quantity, args.symbol, "S", tag="museexit")
+        for _ in range(30):
+            time.sleep(2)
+            row = order_status(client, oid) if oid else None
+            if row:
+                log(f"exit status {row.get('ordSt')} avg {row.get('avgPrc')}")
+                if "complete" in str(row.get("ordSt","")).lower():
+                    break
+        log(f"final positions: {str(client.positions())[:800]}")
+        log(f"final limits: {str(client.limits())[:800]}")
         return
 
     if args.mode == "wait":
