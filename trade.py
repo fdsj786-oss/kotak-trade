@@ -146,6 +146,7 @@ def main():
     ap.add_argument("--limit-price", type=float, default=0)
     ap.add_argument("--sl-points", type=float, default=0)
     ap.add_argument("--target-points", type=float, default=0)
+    ap.add_argument("--token", default="")
     args = ap.parse_args()
 
     # verify exit IP first (must be whitelisted TrueIP), through proxy
@@ -230,6 +231,7 @@ def main():
                     args.limit_price = float(sig["limit_price"])
                     args.sl_points = float(sig["sl_points"])
                     args.target_points = float(sig["target_points"])
+                    args.token = str(sig.get("token",""))
                     log(f"SIGNAL received: {sig}")
                     if time.time()-float(sig.get("ts",0))>15:
                         fail("stale signal >15s, aborted")
@@ -316,6 +318,21 @@ def main():
             place(client, args.segment, "MIS", round(entry_price*0.9,2), "L", args.quantity, args.symbol, "S", tag=tag+"exit")
             write_status({"state":"exit_sent","entry":entry_price,"time":str(now_ist())})
             break
+        # profit trail: +15 -> SL to entry+2, +30 -> SL to entry+15
+        if args.token and sl_id:
+            try:
+                q=client.quotes(instrument_tokens=[{"instrument_token":args.token,"exchange_segment":args.segment}],quote_type="ltp")
+                ltp=float(q["data"][0]["ltp"]) if isinstance(q,dict) and q.get("data") else 0
+                new_trig=None
+                if ltp>=entry_price+30: new_trig=round(entry_price+15,2)
+                elif ltp>=entry_price+15: new_trig=round(entry_price+2,2)
+                if new_trig and new_trig>sl_trigger:
+                    resp=client.modify_order(order_id=str(sl_id),price=str(round(new_trig-2,2)),order_type="SL",quantity=str(args.quantity),validity="DAY",trigger_price=str(new_trig))
+                    log(f"TRAIL ltp={ltp} SL {sl_trigger}->{new_trig} resp={str(resp)[:200]}")
+                    sl_trigger=new_trig
+                    write_status({"state":"trailed","ltp":ltp,"sl_trigger":sl_trigger,"entry":entry_price,"time":str(now_ist())})
+            except Exception as e:
+                log(f"trail error {e}")
         done = None
         for name, x in (("SL", sl_id), ("TARGET", tgt_id)):
             if not x:
