@@ -1,0 +1,62 @@
+name: kotak-trade
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check or trade"
+        required: true
+        default: "check"
+      segment:
+        description: "bse_fo or nse_fo"
+        required: false
+        default: "bse_fo"
+      symbol:
+        description: "trading symbol from scrip master"
+        required: false
+        default: ""
+      quantity:
+        description: "lot quantity (20 SENSEX / 65 NIFTY)"
+        required: false
+        default: "0"
+      limit_price:
+        description: "entry limit premium"
+        required: false
+        default: "0"
+      sl_points:
+        description: "stoploss premium points"
+        required: false
+        default: "0"
+      target_points:
+        description: "target premium points"
+        required: false
+        default: "0"
+concurrency:
+  group: kotak-trade
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install kotakneoapi pyotp
+      - name: Run
+        env:
+          KOTAK_ACCESS_TOKEN: ${{ secrets.KOTAK_ACCESS_TOKEN }}
+          KOTAK_MOBILE: ${{ secrets.KOTAK_MOBILE }}
+          KOTAK_UCC: ${{ secrets.KOTAK_UCC }}
+          KOTAK_TOTP_SECRET: ${{ secrets.KOTAK_TOTP_SECRET }}
+          KOTAK_MPIN: ${{ secrets.KOTAK_MPIN }}
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+        run: >
+          python trade.py
+          --mode "${{ inputs.mode }}"
+          --segment "${{ inputs.segment }}"
+          --symbol "${{ inputs.symbol }}"
+          --quantity "${{ inputs.quantity }}"
+          --limit-price "${{ inputs.limit_price }}"
+          --sl-points "${{ inputs.sl_points }}"
+          --target-points "${{ inputs.target_points }}"
