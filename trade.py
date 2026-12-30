@@ -427,7 +427,7 @@ def main():
                 except Exception as e:
                     log(f"cancel other leg error: {e} - CHECK APP")
             break
-        time.sleep(2)
+        time.sleep(0.5)
 
     log(f"final positions: {str(client.positions())[:500]}")
     log(f"final limits: {str(client.limits())[:500]}")
