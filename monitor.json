@@ -1,1 +1,1 @@
-{"action":"watch","direction":"PE","symbol":"SENSEX26DEC81600PE","token":"1135321","pullback":81760,"trigger":81710,"max_premium":225,"invalidation_spot":81840}
+{"action":"watch","direction":"PE","invalidation_spot":81780,"max_premium":240,"pullback":81700,"symbol":"SENSEX26DEC81600PE","token":"1135321","trigger":81650}
