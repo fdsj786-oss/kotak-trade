@@ -1,0 +1,23 @@
+name: kotak-monitor
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "45 3 * * 1-5"
+permissions:
+  contents: write
+concurrency:
+  group: kotak-monitor
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python monitor.py
+        env:
+          KOTAK_ACCESS_TOKEN: ${{ secrets.KOTAK_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
