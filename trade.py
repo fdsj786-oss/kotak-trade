@@ -307,7 +307,7 @@ def main():
               args.quantity, args.symbol, "S", tag=tag + "sq")
         fail("SL placement failed; square-off sent, verify in app")
 
-    peak=entry_price
+    peak=entry_price; qfail=0; last_hb=0
     # OCO monitor until one fills or 12:30 IST
     while True:
         t = now_ist()
@@ -367,7 +367,11 @@ def main():
             try:
                 q=client.quotes(instrument_tokens=[{"instrument_token":args.token,"exchange_segment":args.segment}],quote_type="ltp")
                 ltp=float(q["data"][0]["ltp"]) if isinstance(q,dict) and q.get("data") else 0
+                if ltp<=0: raise RuntimeError("quote ltp 0")
+                qfail=0
                 peak=max(peak,ltp); log(f"watch ltp={ltp} peak={peak} entry={entry_price} sl={sl_trigger}")
+                if time.time()-last_hb>30:
+                    last_hb=time.time(); write_status({"state":"open","ltp":ltp,"peak":peak,"entry":entry_price,"sl_trigger":sl_trigger,"time":str(now_ist())})
                 # software trail exit (modify may fail silently): lock profit on fall from peak
                 lock=None
                 if peak>=entry_price+25: lock=entry_price+15
@@ -394,7 +398,15 @@ def main():
                     sl_trigger=new_trig
                     write_status({"state":"trailed","ltp":ltp,"sl_trigger":sl_trigger,"entry":entry_price,"time":str(now_ist())})
             except Exception as e:
-                log(f"trail error {e}")
+                qfail+=1; log(f"trail error {qfail} {e}")
+                if qfail>=15:
+                    log("QUOTE FAILSAFE EXIT")
+                    for x in (sl_id,tgt_id):
+                        if x:
+                            try: client.cancel_order(order_id=str(x),amo="NO")
+                            except Exception: pass
+                    place(client,args.segment,"MIS",sq_price(client,args,entry_price),"L",args.quantity,args.symbol,"S",tag=tag+"fail")
+                    write_status({"state":"failsafe_exit","entry":entry_price,"time":str(now_ist())}); break
         done = None
         for name, x in (("SL", sl_id), ("TARGET", tgt_id)):
             if not x:
