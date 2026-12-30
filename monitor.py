@@ -1,0 +1,39 @@
+import os,json,time,urllib.request,base64
+from datetime import datetime,timezone,timedelta
+IST=timezone(timedelta(hours=5,minutes=30))
+TOKEN=os.environ["KOTAK_ACCESS_TOKEN"]; GH=os.environ["GITHUB_TOKEN"]; REPO=os.environ["GITHUB_REPOSITORY"]
+def gh_read(path):
+    req=urllib.request.Request(f"https://api.github.com/repos/{REPO}/contents/{path}",headers={"Authorization":f"Bearer {GH}","Accept":"application/vnd.github.raw"})
+    return json.loads(urllib.request.urlopen(req,timeout=15).read())
+def gh_write(path,obj,msg):
+    url=f"https://api.github.com/repos/{REPO}/contents/{path}"
+    req=urllib.request.Request(url,headers={"Authorization":f"Bearer {GH}"})
+    sha=json.loads(urllib.request.urlopen(req,timeout=15).read())["sha"]
+    body=json.dumps({"message":msg,"content":base64.b64encode(json.dumps(obj).encode()).decode(),"sha":sha}).encode()
+    req=urllib.request.Request(url,data=body,method="PUT",headers={"Authorization":f"Bearer {GH}","Content-Type":"application/json"})
+    urllib.request.urlopen(req,timeout=15).read()
+def quotes(seg_tok):
+    q=",".join(seg_tok)
+    url=f"https://mis.kotaksecurities.com/script-details/1.0/quotes/neosymbol/{q}/ltp"
+    req=urllib.request.Request(url,headers={"Authorization":TOKEN,"accept":"application/json"})
+    return json.loads(urllib.request.urlopen(req,timeout=15).read())
+cfg=gh_read("monitor.json"); print("cfg",cfg,flush=True)
+pulled=False
+while datetime.now(IST).strftime("%H:%M")<"14:30":
+    try:
+        cfg=gh_read("monitor.json")
+        if cfg.get("action")!="watch": print("idle",flush=True); time.sleep(30); continue
+        d=quotes([f"bse_cm|SENSEX",f"bse_fo|{cfg['token']}"])
+        spot=float(d[0]["ltp"]); prem=float(d[1]["ltp"])
+        print(datetime.now(IST).strftime("%H:%M:%S"),spot,prem,pulled,flush=True)
+        if cfg["direction"]=="PE":
+            if spot>=cfg["pullback"]: pulled=True
+            trig=pulled and spot<=cfg["trigger"] and prem<=cfg["max_premium"]
+        else:
+            if spot<=cfg["pullback"]: pulled=True
+            trig=pulled and spot>=cfg["trigger"] and prem<=cfg["max_premium"]
+        if trig:
+            sig={"date":datetime.now(IST).strftime("%Y-%m-%d"),"action":"trade","segment":"bse_fo","symbol":cfg["symbol"],"quantity":20,"limit_price":round(prem+2,2),"sl_points":22,"target_points":44,"ts":time.time(),"token":cfg["token"],"invalidation_spot":cfg["invalidation_spot"]}
+            gh_write("signal.json",sig,"signal"); print("SIGNAL",sig,flush=True); break
+    except Exception as e: print("err",e,flush=True)
+    time.sleep(5)
