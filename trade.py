@@ -307,6 +307,7 @@ def main():
               args.quantity, args.symbol, "S", tag=tag + "sq")
         fail("SL placement failed; square-off sent, verify in app")
 
+    peak=entry_price
     # OCO monitor until one fills or 12:30 IST
     while True:
         t = now_ist()
@@ -366,6 +367,21 @@ def main():
             try:
                 q=client.quotes(instrument_tokens=[{"instrument_token":args.token,"exchange_segment":args.segment}],quote_type="ltp")
                 ltp=float(q["data"][0]["ltp"]) if isinstance(q,dict) and q.get("data") else 0
+                peak=max(peak,ltp); log(f"watch ltp={ltp} peak={peak} entry={entry_price} sl={sl_trigger}")
+                # software trail exit (modify may fail silently): lock profit on fall from peak
+                lock=None
+                if peak>=entry_price+25: lock=entry_price+15
+                elif peak>=entry_price+15: lock=entry_price+8
+                elif peak>=entry_price+8: lock=entry_price+2
+                if lock and ltp<=lock:
+                    log(f"SOFTWARE TRAIL EXIT peak={peak} ltp={ltp} lock={lock}")
+                    for x in (sl_id,tgt_id):
+                        if x:
+                            try: client.cancel_order(order_id=str(x),amo="NO")
+                            except Exception as e: log(f"cancel {x} {e}")
+                    place(client,args.segment,"MIS",sq_price(client,args,entry_price),"L",args.quantity,args.symbol,"S",tag=tag+"trail")
+                    write_status({"state":"trail_exit","peak":peak,"ltp":ltp,"entry":entry_price,"time":str(now_ist())})
+                    break
                 new_trig=None
                 if ltp>=entry_price+25: new_trig=round(entry_price+15,2)
                 elif ltp>=entry_price+15: new_trig=round(entry_price+8,2)
