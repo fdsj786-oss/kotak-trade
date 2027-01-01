@@ -249,7 +249,7 @@ def main():
                     break
             except Exception as e:
                 log(f"signal poll: {e}")
-            time.sleep(2)
+            time.sleep(1)
 
     # ---- trade mode: hard caps ----
     t = now_ist()
