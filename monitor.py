@@ -33,7 +33,7 @@ while datetime.now(IST).strftime("%H:%M")<"14:30":
             if spot<=cfg["pullback"]: pulled=True
             trig=pulled and spot>=cfg["trigger"] and prem<=cfg["max_premium"]
         if trig:
-            sig={"date":datetime.now(IST).strftime("%Y-%m-%d"),"action":"trade","segment":"bse_fo","symbol":cfg["symbol"],"quantity":20,"limit_price":round(prem+2,2),"sl_points":22,"target_points":44,"ts":time.time(),"token":cfg["token"],"invalidation_spot":cfg["invalidation_spot"]}
+            sig={"date":datetime.now(IST).strftime("%Y-%m-%d"),"action":"trade","segment":"bse_fo","symbol":cfg["symbol"],"quantity":25,"limit_price":round(prem+2,2),"sl_points":22,"target_points":44,"ts":time.time(),"token":cfg["token"],"invalidation_spot":cfg["invalidation_spot"]}
             gh_write("signal.json",sig,"signal"); print("SIGNAL",sig,flush=True); break
     except Exception as e: print("err",e,flush=True)
     time.sleep(5)
