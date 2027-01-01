@@ -4,3 +4,4 @@ Filters before arming monitor.json: trend VWAP/EMA (+afternoon EMA stack), ADX t
 monitor.json must include filters_pass:true + pretrade card fields; monitor.py refuses signal if filters_pass is not true.
 Theta rent: 45min time-stop, no expiry afternoon, trail +8->+2 +15->+8 +25->+15, reversal invalidation exit.
 ML papers rejected live; journal confluence only.
+Automation v3: monitor poll2s, trigger must hold30s before signal (anti-wick), filters_pass+date+max_premium required. Gemini webhook/2min guard rejected: no broker webhook, cron budget.
