@@ -17,10 +17,23 @@ def quotes(seg_tok):
     url=f"https://mis.kotaksecurities.com/script-details/1.0/quotes/neosymbol/{q}/ltp"
     req=urllib.request.Request(url,headers={"Authorization":TOKEN,"accept":"application/json"})
     return json.loads(urllib.request.urlopen(req,timeout=15).read())
+
+def watchdog():
+    try:
+        req=urllib.request.Request(f"https://api.github.com/repos/{REPO}/actions/workflows/trade.yml/runs?per_page=10",headers={"Authorization":f"Bearer {GH}"})
+        runs=json.loads(urllib.request.urlopen(req,timeout=15).read())["workflow_runs"]
+        if any(r["status"] in ("in_progress","queued","pending","waiting") for r in runs):
+            return
+        print("WATCHDOG runner missing, dispatching",flush=True)
+        body=json.dumps({"ref":"main","inputs":{"mode":"wait"}}).encode()
+        req=urllib.request.Request(f"https://api.github.com/repos/{REPO}/actions/workflows/trade.yml/dispatches",data=body,method="POST",headers={"Authorization":f"Bearer {GH}","Content-Type":"application/json"})
+        urllib.request.urlopen(req,timeout=15).read()
+    except Exception as e: print("watchdog err",e,flush=True)
 cfg=gh_read("monitor.json"); print("cfg",cfg,flush=True)
-pulled=False
+pulled=False; last_wd=0
 while datetime.now(IST).strftime("%H:%M")<"14:30":
     try:
+        if time.time()-last_wd>60: last_wd=time.time(); watchdog()
         cfg=gh_read("monitor.json")
         if cfg.get("action")!="watch": print("idle",flush=True); time.sleep(30); continue
         d=quotes([f"bse_cm|SENSEX",f"bse_fo|{cfg['token']}"])
