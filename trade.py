@@ -4,11 +4,11 @@
 Modes:
   check  - login via TrueIP proxy, print limits/positions/orders. No order.
   trade  - MIS limit BUY, then SL-M + target LIMIT sells, OCO-managed by
-           polling order report every 2s. Hard exit 12:30 IST.
+           polling order report every 2s. Hard exit 15:10 IST.
 
 Hard caps (cannot be overridden by inputs):
-  quantity <= 65, stoploss_points * quantity <= 550 (gross),
-  target_points >= 1.8 * stoploss_points, entry window 09:30-12:30 IST,
+  quantity == 25, stoploss_points * quantity <= 550 (gross),
+  target_points >= 1.8 * stoploss_points, entry window 09:30-14:30 IST,
   BUY only (no naked selling), 1 trade per run.
 
 Secrets come only from environment (GitHub Actions secrets):
@@ -255,12 +255,12 @@ def main():
     t = now_ist()
     if not (t.replace(hour=9, minute=30) <= t <= t.replace(hour=14, minute=30)):
         fail("outside entry window 09:30-14:30 IST")
-    if args.quantity <= 0 or args.quantity > 65:
-        fail("quantity must be 1..65 (1 lot)")
+    if args.quantity != 25:
+        fail("quantity must be exactly 25 (1 SENSEX lot)")
     if args.sl_points <= 0 or args.sl_points * args.quantity > 550:
         fail("gross stoploss exceeds Rs550 cap")
-    if args.target_points < 1.8 * args.sl_points:
-        fail("target must be >= 1.8x stoploss")
+    if args.sl_points != 22 or args.target_points != 44:
+        fail("SL must be 22 and target 44")
     if args.limit_price <= args.sl_points:
         fail("limit price must exceed stoploss points")
     if not args.symbol:
@@ -308,7 +308,7 @@ def main():
         fail("SL placement failed; square-off sent, verify in app")
 
     peak=entry_price; qfail=0; last_hb=0
-    # OCO monitor until one fills or 12:30 IST
+    # OCO monitor until one fills or 15:10 IST
     while True:
         t = now_ist()
         if t >= t.replace(hour=15, minute=10):
@@ -362,7 +362,7 @@ def main():
                     write_status({"state":"time_stop","ltp":ltp,"entry":entry_price,"time":str(now_ist())})
                     break
             except Exception as e: log(f"time stop error {e}")
-        # profit trail: +15 -> SL to entry+2, +30 -> SL to entry+15
+        # profit trail: +8->+2, +15->+8, +25->+15
         if args.token and sl_id:
             try:
                 q=client.quotes(instrument_tokens=[{"instrument_token":args.token,"exchange_segment":args.segment}],quote_type="ltp")
