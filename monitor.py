@@ -30,12 +30,14 @@ def watchdog():
         urllib.request.urlopen(req,timeout=15).read()
     except Exception as e: print("watchdog err",e,flush=True)
 cfg=gh_read("monitor.json"); print("cfg",cfg,flush=True)
-pulled=False; last_wd=0
+pulled=False; last_wd=0; cfg_key=None
 while datetime.now(IST).strftime("%H:%M")<"14:30":
     try:
         if time.time()-last_wd>60: last_wd=time.time(); watchdog()
         cfg=gh_read("monitor.json")
-        if cfg.get("action")!="watch" or cfg.get("filters_pass") is not True: print("idle/filters",flush=True); time.sleep(30); continue
+        key=(cfg.get("date"),cfg.get("symbol"),cfg.get("pullback"),cfg.get("trigger"))
+        if key!=cfg_key: cfg_key=key; pulled=False
+        if cfg.get("action")!="watch" or cfg.get("filters_pass") is not True or cfg.get("date")!=datetime.now(IST).strftime("%Y-%m-%d") or not cfg.get("max_premium"): print("idle/filters/stale",flush=True); time.sleep(30); continue
         d=quotes([f"bse_cm|SENSEX",f"bse_fo|{cfg['token']}"])
         spot=float(d[0]["ltp"]); prem=float(d[1]["ltp"])
         print(datetime.now(IST).strftime("%H:%M:%S"),spot,prem,pulled,flush=True)
