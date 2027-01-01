@@ -1,1 +1,1 @@
-{"state":"idle","date":"2026-12-31","time":"2026-12-31 08:45 IST","note":"pre-market research done, runner ~09:00 IST, SENSEX expiry, A+ only entry 09:30-14:30"}
+{"state": "idle", "date": "2027-01-01", "time": "2027-01-01 08:45 IST", "note": "pre-market research done, runner ~09:00 IST, SENSEX expiry 07-JAN-2027 LOT 25 (was 20) SL<=17pts target>=35pts qty25, A+ only entry 09:30-14:30, monitor NOT armed (hardcodes qty20/SL22)"}
