@@ -30,13 +30,13 @@ def watchdog():
         urllib.request.urlopen(req,timeout=15).read()
     except Exception as e: print("watchdog err",e,flush=True)
 cfg=gh_read("monitor.json"); print("cfg",cfg,flush=True)
-pulled=False; last_wd=0; cfg_key=None
+pulled=False; last_wd=0; cfg_key=None; trig_since=None
 while datetime.now(IST).strftime("%H:%M")<"14:30":
     try:
         if time.time()-last_wd>60: last_wd=time.time(); watchdog()
         cfg=gh_read("monitor.json")
         key=(cfg.get("date"),cfg.get("symbol"),cfg.get("pullback"),cfg.get("trigger"))
-        if key!=cfg_key: cfg_key=key; pulled=False
+        if key!=cfg_key: cfg_key=key; pulled=False; trig_since=None
         if cfg.get("action")!="watch" or cfg.get("filters_pass") is not True or cfg.get("date")!=datetime.now(IST).strftime("%Y-%m-%d") or not cfg.get("max_premium"): print("idle/filters/stale",flush=True); time.sleep(30); continue
         d=quotes([f"bse_cm|SENSEX",f"bse_fo|{cfg['token']}"])
         spot=float(d[0]["ltp"]); prem=float(d[1]["ltp"])
@@ -47,8 +47,10 @@ while datetime.now(IST).strftime("%H:%M")<"14:30":
         else:
             if spot<=cfg["pullback"]: pulled=True
             trig=pulled and spot>=cfg["trigger"] and prem<=cfg["max_premium"]
-        if trig:
+        if trig and trig_since is None: trig_since=time.time(); print("trigger hold start",flush=True)
+        if not trig: trig_since=None
+        if trig and time.time()-trig_since>=30:
             sig={"date":datetime.now(IST).strftime("%Y-%m-%d"),"action":"trade","segment":"bse_fo","symbol":cfg["symbol"],"quantity":25,"limit_price":round(prem+2,2),"sl_points":22,"target_points":44,"ts":time.time(),"token":cfg["token"],"invalidation_spot":cfg["invalidation_spot"]}
             gh_write("signal.json",sig,"signal"); print("SIGNAL",sig,flush=True); break
     except Exception as e: print("err",e,flush=True)
-    time.sleep(5)
+    time.sleep(2)
