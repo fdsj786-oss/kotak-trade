@@ -7,7 +7,7 @@ Modes:
            polling order report every 2s. Hard exit 12:30 IST.
 
 Hard caps (cannot be overridden by inputs):
-  quantity <= 65, stoploss_points * quantity <= 450 (gross),
+  quantity <= 65, stoploss_points * quantity <= 550 (gross),
   target_points >= 1.8 * stoploss_points, entry window 09:30-12:30 IST,
   BUY only (no naked selling), 1 trade per run.
 
@@ -257,8 +257,8 @@ def main():
         fail("outside entry window 09:30-14:30 IST")
     if args.quantity <= 0 or args.quantity > 65:
         fail("quantity must be 1..65 (1 lot)")
-    if args.sl_points <= 0 or args.sl_points * args.quantity > 450:
-        fail("gross stoploss exceeds Rs450 cap")
+    if args.sl_points <= 0 or args.sl_points * args.quantity > 550:
+        fail("gross stoploss exceeds Rs550 cap")
     if args.target_points < 1.8 * args.sl_points:
         fail("target must be >= 1.8x stoploss")
     if args.limit_price <= args.sl_points:
