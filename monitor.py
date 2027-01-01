@@ -35,7 +35,7 @@ while datetime.now(IST).strftime("%H:%M")<"14:30":
     try:
         if time.time()-last_wd>60: last_wd=time.time(); watchdog()
         cfg=gh_read("monitor.json")
-        if cfg.get("action")!="watch": print("idle",flush=True); time.sleep(30); continue
+        if cfg.get("action")!="watch" or cfg.get("filters_pass") is not True: print("idle/filters",flush=True); time.sleep(30); continue
         d=quotes([f"bse_cm|SENSEX",f"bse_fo|{cfg['token']}"])
         spot=float(d[0]["ltp"]); prem=float(d[1]["ltp"])
         print(datetime.now(IST).strftime("%H:%M:%S"),spot,prem,pulled,flush=True)
